@@ -11,7 +11,8 @@ from sklearn.model_selection import StratifiedShuffleSplit
 
 # --- 1. Dataset Class and Preparation ---
 class UrbanSoundDataset(Dataset):
-    def __init__(self, annotations_file, audio_dir, transform=None, target_sample_rate=44100, target_sample_duration_s=1.0):
+    def __init__(self, annotations_file, audio_dir, transform=None, 
+                 target_sample_rate=44100, target_sample_duration_s=1.0):
         self.annotations = pd.read_csv(annotations_file)
         self.audio_dir = audio_dir
         self.transform = transform
@@ -44,7 +45,7 @@ class UrbanSoundDataset(Dataset):
 
 # --- 2. Model Definition ---
 class CNN(nn.Module):
-    def __init__(self, num_classes=10):
+    def __init__(self, n_fft, n_mels, num_classes=10):
         super(CNN, self).__init__()
         self.conv_layers = nn.Sequential(
             nn.Conv2d(2, 16, kernel_size=3, padding=1),
@@ -58,9 +59,9 @@ class CNN(nn.Module):
             nn.MaxPool2d(2)
         )
         self.fc_layers = nn.Sequential(
-            nn.Linear(1024 * 10, 128),  # Adjust input size based on spectrogram dimensions
+            nn.Linear(n_fft//2 * num_classes, n_mels),  # Adjust input size based on spectrogram dimensions; TODO: something doesn't quite work here for longer sample durations
             nn.ReLU(),
-            nn.Linear(128, num_classes)
+            nn.Linear(n_mels, num_classes)
         )
 
     def forward(self, x):
@@ -121,14 +122,23 @@ if __name__ == "__main__":
     learning_rate = 0.001
     epochs = 10
 
+    n_mels = 128
+    n_fft = 2048
+    hop_length = 512
+    sample_rate = 44100
+    sample_duration = 1.0 #s
+
     # Audio preprocessing transform: Mel-Spectrogram
     mel_spectrogram = nn.Sequential(
-        MelSpectrogram(sample_rate=44100, n_fft=2048, hop_length=512, n_mels=128),
+        MelSpectrogram(sample_rate=sample_rate, n_fft=n_fft, hop_length=hop_length, n_mels=n_mels),
         AmplitudeToDB()
     )
 
     # Load dataset
-    dataset = UrbanSoundDataset(annotations_file, data_dir, transform=mel_spectrogram)
+    dataset = UrbanSoundDataset(annotations_file, data_dir, 
+                                transform=mel_spectrogram, 
+                                target_sample_rate=sample_rate,
+                                target_sample_duration_s=sample_duration)
     
     # Split dataset into training and validation sets
     train_size = int(0.8 * len(dataset))
@@ -140,7 +150,7 @@ if __name__ == "__main__":
 
     # Initialize model, loss function, and optimizer
     num_classes = len(dataset.le.classes_)
-    model = CNN(num_classes).to(device)
+    model = CNN(n_fft, n_mels, num_classes).to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
 
